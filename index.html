@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Mini Mario Clone EXTREMO 3.1</title>
+<style>
+body {margin:0; overflow:hidden; background:#000; font-family:Arial;}
+#game-container {position:relative; width:800px; height:500px; margin:auto; overflow:hidden; border:3px solid #fff; background:#87CEEB;}
+#world {position:absolute; height:100%; width:4500px;}
+#player {position:absolute; width:0; height:0; border-left:20px solid transparent; border-right:20px solid transparent; border-bottom:40px solid red; bottom:50px; left:50px;}
+.obstacle, .platform {position:absolute; background:brown;}
+.obstacle {width:50px; height:50px;}
+.platform {width:100px; height:20px;}
+.moving {background:#A0522D;}
+.enemy {position:absolute; width:40px; height:40px; background:green; bottom:50px;}
+#finish-line {position:absolute; width:10px; height:100%; background:gold;}
+#boss {position:absolute; width:80px; height:80px; background:purple; bottom:50px;}
+#hud {position:absolute; top:10px; left:10px; color:white; font-weight:bold; z-index:1000; display:flex; gap:20px;}
+</style>
+</head>
+<body>
+<div id="game-container">
+<div id="hud">
+<span id="lives">Vidas:5</span>
+<span id="score">Pontuação:0</span>
+<span id="level">Fase:1</span>
+<span id="power">Poder:Nenhum</span>
+</div>
+<div id="world">
+<div id="player"></div>
+<div id="finish-line"></div>
+</div>
+</div>
+ 
+<script>
+const container=document.getElementById('game-container');
+const world=document.getElementById('world');
+const player=document.getElementById('player');
+const finishLine=document.getElementById('finish-line');
+const livesDisplay=document.getElementById('lives');
+const scoreDisplay=document.getElementById('score');
+const levelDisplay=document.getElementById('level');
+const powerDisplay=document.getElementById('power');
+ 
+let lives=5, score=0, level=1;
+let obstacles=[], platforms=[], enemies=[], boss=null;
+ 
+let keys={};
+document.addEventListener('keydown',e=>keys[e.key]=true);
+document.addEventListener('keyup',e=>keys[e.key]=false);
+ 
+let playerPos={x:50,y:50}, velocityY=0;
+const gravity=0.8, jumpPower=18;
+let dash=false, superSize=false;
+ 
+// Gera obstáculos, plataformas fixas e móveis
+function generateObstacles(fase,width){
+  let obs=[];
+  for(let i=300;i<width-200;i+=Math.random()*300+200){
+    let y=Math.random()*150+50;
+    obs.push({x:i,y:y});
+  }
+  return obs;
+}
+ 
+function generatePlatforms(fase,width){
+  let plats=[];
+  for(let i=400;i<width-200;i+=Math.random()*500+300){
+    let y=Math.random()*200+150;
+    let moving=Math.random()<0.4; // 40% móveis
+    plats.push({x:i,y:y,moving:moving,dir:1});
+  }
+  return plats;
+}
+ 
+function generateEnemies(fase,width){
+  let en=[];
+  for(let i=500;i<width-200;i+=Math.random()*500+300){
+    en.push({x:i,y:50,dir:1});
+  }
+  return en;
+}
+ 
+// Define fases
+const levels={
+  1:{width:2000,bg:'#87CEEB',obstacles:generateObstacles(1,2000),platforms:generatePlatforms(1,2000),enemies:generateEnemies(1,2000)},
+  2:{width:2500,bg:'#FFD700',obstacles:generateObstacles(2,2500),platforms:generatePlatforms(2,2500),enemies:generateEnemies(2,2500)},
+  3:{width:3000,bg:'#FFB6C1',obstacles:generateObstacles(3,3000),platforms:generatePlatforms(3,3000),enemies:generateEnemies(3,3000)},
+  4:{width:3500,bg:'#8A2BE2',obstacles:generateObstacles(4,3500),platforms:generatePlatforms(4,3500),enemies:generateEnemies(4,3500)},
+  5:{width:4000,bg:'#228B22',obstacles:generateObstacles(5,4000),platforms:generatePlatforms(5,4000),enemies:generateEnemies(5,4000)},
+  6:{width:4000,bg:'#FF4500',obstacles:generateObstacles(6,4000),platforms:generatePlatforms(6,4000),enemies:generateEnemies(6,4000)},
+  7:{width:4500,bg:'#000000',obstacles:[],platforms:[],enemies:[],boss:true}
+};
+ 
+function createObstacle(x,y){ const o=document.createElement('div'); o.classList.add('obstacle'); o.style.left=x+'px'; o.style.bottom=y+'px'; world.appendChild(o); obstacles.push(o);}
+function createPlatform(x,y,moving){ const p=document.createElement('div'); p.classList.add('platform'); if(moving)p.classList.add('moving'); p.style.left=x+'px'; p.style.bottom=y+'px'; world.appendChild(p); platforms.push({el:p,moving:moving,dir:1});}
+function createEnemy(x,y){ const e=document.createElement('div'); e.classList.add('enemy'); e.style.left=x+'px'; e.style.bottom=y+'px'; world.appendChild(e); enemies.push({el:e,dir:1,xInicial:x,xMax:x+150});} // cada inimigo patrulha 150px
+ 
+function loadLevel(lv){
+  obstacles.forEach(o=>world.removeChild(o)); obstacles=[];
+  platforms.forEach(p=>world.removeChild(p.el)); platforms=[];
+  enemies.forEach(e=>world.removeChild(e.el)); enemies=[];
+  if(boss){world.removeChild(boss); boss=null;}
+  world.style.width=levels[lv].width+'px';
+  world.style.background=levels[lv].bg;
+  levels[lv].obstacles.forEach(o=>createObstacle(o.x,o.y));
+  levels[lv].platforms.forEach(p=>createPlatform(p.x,p.y,p.moving));
+  levels[lv].enemies.forEach(e=>createEnemy(e.x,e.y));
+  if(levels[lv].boss){ boss=document.createElement('div'); boss.id='boss'; boss.style.left='3800px'; world.appendChild(boss);}
+  finishLine.style.left=(levels[lv].width-50)+'px';
+  playerPos.x=50; playerPos.y=50; velocityY=0; dash=false; superSize=false; powerDisplay.textContent='Poder:Nenhum';
+  updatePlayer();
+}
+ 
+function updatePlayer(){
+  player.style.left=playerPos.x+'px';
+  player.style.bottom=playerPos.y+'px';
+  player.style.borderBottom=superSize?'60px solid red':'40px solid red';
+  let offset=playerPos.x-container.offsetWidth/2;
+  if(offset<0) offset=0;
+  if(offset>world.offsetWidth-container.offsetWidth) offset=world.offsetWidth-container.offsetWidth;
+  world.style.left=-offset+'px';
+}
+ 
+function checkCollision(rect1,rect2){ return !(rect1.right<rect2.left||rect1.left>rect2.right||rect1.bottom<rect2.top||rect1.top>rect2.bottom);}
+ 
+let bossDir=1;
+ 
+function gameLoop(){
+  // Dash
+  let moveSpeed=7;
+  if(keys['Shift']){moveSpeed=15; dash=true; powerDisplay.textContent='Poder:Dash';} 
+  else if(dash){dash=false; powerDisplay.textContent=superSize?'Poder:Super':'Poder:Nenhum';}
+ 
+  // Horizontal
+  if(keys['ArrowRight']) playerPos.x+=moveSpeed;
+  if(keys['ArrowLeft']) playerPos.x-=5;
+ 
+  // Pulo
+  if(keys['ArrowUp'] && playerPos.y<=50) velocityY=jumpPower;
+ 
+  // Gravidade
+  velocityY-=gravity;
+  playerPos.y+=velocityY;
+  if(playerPos.y<50){playerPos.y=50; velocityY=0;}
+ 
+  // Colisão com plataformas
+  platforms.forEach(p=>{
+    if(playerPos.y>parseInt(p.el.style.bottom) && playerPos.y-40<=parseInt(p.el.style.bottom)+20){
+      if(playerPos.x+20>parseInt(p.el.style.left) && playerPos.x-20<parseInt(p.el.style.left)+100){
+        playerPos.y=parseInt(p.el.style.bottom)+40; velocityY=0;
+      }
+    }
+    // Mover plataformas móveis
+    if(p.moving){
+      let left=parseInt(p.el.style.left);
+      if(left>=parseInt(p.el.style.left)+100 || left<=0) p.dir*=-1;
+      p.el.style.left=left+p.dir*2+'px';
+    }
+  });
+ 
+  // Obstáculos
+  obstacles.forEach(o=>{
+    if(checkCollision(player.getBoundingClientRect(), o.getBoundingClientRect())){
+      lives--; livesDisplay.textContent='Vidas:'+lives;
+      playerPos.x=50; playerPos.y=50; velocityY=0;
+    }
+  });
+ 
+  // Inimigos verdes patrulhando curta distância
+  enemies.forEach(e=>{
+    let left = parseInt(e.el.style.left);
+    if(left >= e.xMax) e.dir = -1;
+    if(left <= e.xInicial) e.dir = 1;
+    e.el.style.left = left + e.dir*2 + 'px';
+ 
+    if(checkCollision(player.getBoundingClientRect(), e.el.getBoundingClientRect())){
+      lives--;
+      livesDisplay.textContent='Vidas:'+lives;
+      playerPos.x=50; playerPos.y=50; velocityY=0;
+    }
+  });
+ 
+  // Boss
+  if(boss){
+    let bossLeft=parseInt(boss.style.left);
+    if(bossLeft>=world.offsetWidth-100) bossDir=-1;
+    if(bossLeft<=world.offsetWidth-700) bossDir=1;
+    boss.style.left=bossLeft+bossDir*4+'px';
+    if(checkCollision(player.getBoundingClientRect(), boss.getBoundingClientRect())){
+      lives-=3; livesDisplay.textContent='Vidas:'+lives;
+      playerPos.x=50; playerPos.y=50; velocityY=0;
+    }
+  }
+ 
+  // Poder tamanho
+  if(keys['z']){superSize=true; powerDisplay.textContent='Poder:Super';}
+  if(keys['x']){superSize=false; powerDisplay.textContent='Poder:Nenhum';}
+ 
+  // Chegada
+  if(checkCollision(player.getBoundingClientRect(), finishLine.getBoundingClientRect())){
+    score+=200; scoreDisplay.textContent='Pontuação:'+score;
+    level++; if(level>7){alert('Parabéns! Você venceu o jogo EXTREMO 3.1!'); level=1; score=0; lives=5;}
+    loadLevel(level);
+  }
+ 
+  // Game Over
+  if(lives<=0){alert('Game Over!'); lives=5; score=0; level=1; loadLevel(level);}
+ 
+  updatePlayer();
+  requestAnimationFrame(gameLoop);
+}
+ 
+loadLevel(level);
+gameLoop();
+</script>
+</body>
+</html>
